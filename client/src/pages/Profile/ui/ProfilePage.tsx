@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import style from './ProfilePage.module.scss';
 import { Select, TextField } from 'atlas-ui-kit';
 import { ThemeSwitcherWidget } from '@widgets/ThemeSwitcherWidget';
@@ -90,7 +91,12 @@ export const ProfilePage: React.FC = () => {
   const [language, setLanguage] = useState('ru');
   const [region, setRegion] = useState('ru');
   const [isBaseOpen, setIsBaseOpen] = useState(true);
-  const [section, setSection] = useState<'language' | 'appearance' | 'account' | 'lectures' | 'payments'>('language');
+  const [params, setParams] = useSearchParams();
+  const section = params.get('section') ?? 'language';
+  const setSection = (value: string) => setParams(previous => {
+    previous.set('section', value);
+    return previous;
+  }, { replace: true });
 
   return (
     <main className={style.page}>

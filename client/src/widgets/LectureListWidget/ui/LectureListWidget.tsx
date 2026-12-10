@@ -1,10 +1,12 @@
 import React, { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import style from './LectureListWidget.module.scss';
 import { LecturesListFeature } from '@features/lectures-list';
 import { LectureCardWidget } from '@widgets/LectureCardWidget';
 import { useDispatch, useSelector } from 'react-redux';
 
 export const LectureListWidget: React.FC = () => {
+  const navigate = useNavigate();
   const dispatch = useDispatch();
   const { list, loading, error } = useSelector(LecturesListFeature.selectors);
 
@@ -25,8 +27,8 @@ export const LectureListWidget: React.FC = () => {
       {!loading && !error && list.length > 0 ? (
         <ul className={style.widget__list}>
           {list.map((item) => (
-            <li key={item.id} className={style.widget__item}>
-              <LectureCardWidget item={item} />
+            <li key={JSON.stringify([item.modelKey, item.id])} className={style.widget__item}>
+              <LectureCardWidget item={item} onOpen={(id) => navigate(`/lectures/${encodeURIComponent(item.modelKey)}/${encodeURIComponent(id)}`)} />
             </li>
           ))}
         </ul>

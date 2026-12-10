@@ -3,7 +3,8 @@ import axios from 'axios';
 import type { FileInfo } from '@shared/types/file';
 import type { LectureListItem } from '@shared/types/lecture';
 import { API_BASE_URL } from '@app/const/ws';
-import { clampLectureProgress } from '@shared/utils/clampLectureProgress';
+import { readLectureProgress } from '@shared/utils/lectureProgress';
+import type { LectureVideo } from '@shared/types/lecture';
 
 type BackendFileDTO = {
 	// backend (Spring) returns FileDTO with these field names:
@@ -18,14 +19,7 @@ type BackendFileDTO = {
 	createdAt?: string;
 };
 
-type BackendLectureDto = {
-	id: string;
-	title: string;
-	sectionLabel?: string;
-	section?: string;
-	progressPercent?: number | null;
-	progress?: number | null;
-};
+
 
 const mapBackendFileDtoToFileInfo = (dto: BackendFileDTO): FileInfo => {
 	// our UI expects: objectKey, contentType, size, createdAt
@@ -125,6 +119,12 @@ const FilesAPI = {
 		return r.data.map(mapBackendFileDtoToFileInfo);
 	},
 
+	async videos(objectKey: string): Promise<LectureVideo[]> {
+		const key = encodeURIComponent(objectKey);
+		const { data } = await $api.get<{ videos: LectureVideo[] }>(`/files/${key}/meta`);
+		return [...data.videos].sort((a, b) => a.displayOrder - b.displayOrder);
+	},
+
 	async info(objectKey: string): Promise<FileInfo> {
 		const key = encodeURIComponent(objectKey);
 		const r = await $api.get<BackendFileDTO>(`/files/${key}`);
@@ -147,22 +147,22 @@ const FilesAPI = {
 	},
 };
 
-const mapBackendLectureDto = (dto: BackendLectureDto): LectureListItem => {
-	const raw = dto.progressPercent ?? dto.progress;
-	const progressPercent =
-		raw === undefined || raw === null ? null : clampLectureProgress(raw);
-	return {
-		id: String(dto.id),
-		title: dto.title ?? '',
-		sectionLabel: dto.sectionLabel ?? dto.section ?? '',
-		progressPercent,
-	};
-};
-
 const LecturesAPI = {
 	async list(): Promise<LectureListItem[]> {
-		const r = await $api.get<BackendLectureDto[]>('/lectures');
-		return (Array.isArray(r.data) ? r.data : []).map(mapBackendLectureDto);
+		const files = await FilesAPI.list();
+		const models = files.filter(({ objectKey }) => !objectKey.startsWith('media/') && !/\.mp4$/i.test(objectKey));
+		const groups = await Promise.all(models.map(async ({ objectKey }) => {
+			const videos = await FilesAPI.videos(objectKey);
+			return videos.map((video, index) => {
+				const id = String(video.id);
+				const progress = readLectureProgress(objectKey, id);
+				return {
+					id, modelKey: objectKey, title: `Лекция ${index + 1}`, sectionLabel: objectKey,
+					progressPercent: progress ? Math.round(100 * progress.time / progress.duration) : null,
+				};
+			});
+		}));
+		return groups.flat();
 	},
 };
 
