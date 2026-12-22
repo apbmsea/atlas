@@ -1,7 +1,8 @@
 export type RenderStreamState = {
-  connecting: boolean;
-  connected: boolean;
-  error: string | null;
+  connection: 'connecting' | 'open' | 'reconnecting' | 'closed';
+  busy: boolean;
+  retryAfterMs: number | null;
+  angleStepDeg: number | null;
 
   modelId: string | null;
 

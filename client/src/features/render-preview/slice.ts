@@ -3,9 +3,10 @@ import type { PayloadAction } from '@reduxjs/toolkit';
 import type { RenderStreamState } from './types';
 
 const initialState: RenderStreamState = {
-  connecting: false,
-  connected: false,
-  error: null,
+  connection: 'closed',
+  busy: false,
+  retryAfterMs: null,
+  angleStepDeg: null,
 
   modelId: null,
 
@@ -20,32 +21,23 @@ export const { name, reducer, actions: RenderActions } = createSlice({
   name: 'render',
   initialState,
   reducers: {
-    connectRequest: (state, action: PayloadAction<{ modelId: string }>) => {
-      state.connecting = true;
-      state.connected = false;
-      state.error = null;
-      state.modelId = action.payload.modelId;
-      state.frameUrl = null;
-      state.lastFrameAt = null;
-      state.bytesReceived = 0;
-      state.dropped = 0;
+    connectRequest: (_state, action: PayloadAction<{ modelId: string }>) => {
+      return { ...initialState, connection: 'connecting' as const, modelId: action.payload.modelId };
     },
-    connectSuccess(state) {
-      state.connecting = false;
-      state.connected = true;
-      state.error = null;
+    connectionChanged(state, action: PayloadAction<RenderStreamState['connection']>) {
+      state.connection = action.payload;
+      state.busy = false;
+      state.retryAfterMs = null;
+      state.angleStepDeg = null;
     },
-    connectFailure(state, action: PayloadAction<string>) {
-      state.connecting = false;
-      state.connected = false;
-      state.error = action.payload;
+    configured(state, action: PayloadAction<number>) {
+      state.angleStepDeg = action.payload;
     },
-    disconnected(state, action: PayloadAction<{ reason?: string } | undefined>) {
-      state.connecting = false;
-      state.connected = false;
-      state.error = action.payload?.reason ?? state.error;
+    busyChanged(state, action: PayloadAction<number | null>) {
+      state.busy = action.payload !== null;
+      state.retryAfterMs = action.payload;
     },
-
+    disconnected: () => initialState,
     frameReceived(state, action: PayloadAction<{ url: string; ts: number; bytes: number }>) {
       state.frameUrl = action.payload.url;
       state.lastFrameAt = action.payload.ts;
@@ -70,6 +62,7 @@ export type RotateRequestPayload = {
 
 export const actions = {
   ...RenderActions,
+  retryRequest: createAction(name + '/retryRequest'),
   disconnectRequest: createAction(`${name}/disconnectRequest`),
   rotateRequest: createAction<RotateRequestPayload>(`${name}/rotateRequest`),
 };

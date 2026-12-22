@@ -23,18 +23,7 @@ export const wsInstance = {
    * @returns void
    */
   connect(url: string, h: WsHandlers = {}): void {
-    // Avoid closing an in-flight CONNECTING socket.
-    // In React dev/StrictMode connect/disconnect races can trigger:
-    // "WebSocket is closed before the connection is established".
-    if (ws) {
-      try {
-        if (ws.readyState === WebSocket.OPEN) ws.close();
-      } catch (e) {
-        swallow(e);
-      }
-      ws = null;
-    }
-
+    wsInstance.close();
     const myId = ++connId;
 
     const socket = new WebSocket(url);
@@ -79,8 +68,10 @@ export const wsInstance = {
    * @returns void
    */
   close(): void {
+    ++connId;
     if (ws) {
       try { ws.close(); } catch (e) { swallow(e); }
+      ws = null;
     }
   },
 

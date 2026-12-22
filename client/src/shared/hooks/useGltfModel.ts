@@ -12,7 +12,8 @@ import { GLTFLoader } from 'three/examples/jsm/Addons.js';
 export function useGltfModel(
   sceneRef: React.MutableRefObject<THREE.Scene | null>,
   modelUrl: string | null | undefined,
-  targetSize: number = 3
+  targetSize: number = 3,
+  onModel?: (model: THREE.Object3D | null) => void
 ) {
   const modelRef = useRef<THREE.Object3D | null>(null);
 
@@ -56,9 +57,10 @@ export function useGltfModel(
 
         scene.add(root);
         modelRef.current = root;
+        onModel?.(root);
       },
       undefined,
-      () => { /* ignore */ }
+      () => { if (!cancelled) onModel?.(null); }
     );
 
     return () => {
@@ -72,7 +74,7 @@ export function useGltfModel(
         revoked = true;
       }
     };
-  }, [modelUrl, sceneRef, targetSize]);
+  }, [modelUrl, sceneRef, targetSize, onModel]);
 
   return { modelRef } as const;
 }

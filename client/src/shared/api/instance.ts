@@ -1,5 +1,7 @@
 import type { HandledError } from '@shared/types/handledError';
 import axios from 'axios';
+import type { SliceMeta } from '@shared/types/slices';
+import type { ModelArea } from '@shared/types/modelArea';
 import type { FileInfo } from '@shared/types/file';
 import type { LectureListItem } from '@shared/types/lecture';
 import { API_BASE_URL } from '@app/const/ws';
@@ -104,7 +106,34 @@ $api.interceptors.response.use(
 
 
 
+type SkullRegion = {
+  name_ru: string;
+  name_lat: string;
+  group_name: string;
+  color: string;
+  display_order: number;
+};
+
 const FilesAPI = {
+  async areas(objectKey: string): Promise<ModelArea[]> {
+    try {
+      const { data } = await $api.get<ModelArea[]>(`/files/${encodeURIComponent(objectKey)}/areas`);
+      return data;
+    } catch (error) {
+      if (!error || typeof error !== 'object' || !('status' in error) || error.status !== 404) throw error;
+      if (objectKey !== 'Череп2.obj') return [];
+      // В тестовом справочнике черепа пока есть только порядковые номера.
+      const { data } = await $api.get<SkullRegion[]>('/models/skull-2.regions.json');
+      return data.map(region => ({
+        id: region.display_order,
+        name: region.name_ru,
+        nameLatin: region.name_lat,
+        group: region.group_name,
+        color: region.color,
+      }));
+    }
+  },
+
 	async upload(file: File): Promise<FileInfo> {
 		const form = new FormData();
 		form.append('file', file);
@@ -117,6 +146,13 @@ const FilesAPI = {
 	async list() {
 		const r = await $api.get<BackendFileDTO[]>('/files');
 		return r.data.map(mapBackendFileDtoToFileInfo);
+	},
+
+	async slices(objectKey: string): Promise<SliceMeta> {
+		const key = encodeURIComponent(objectKey);
+		const { data } = await $api.get<SliceMeta>(`/files/${key}/meta`);
+		if (!Array.isArray(data.slices)) throw new Error('Нет списка срезов');
+		return data;
 	},
 
 	async videos(objectKey: string): Promise<LectureVideo[]> {

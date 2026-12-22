@@ -1,0 +1,28 @@
+.info {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  max-width: calc(100% - 32px);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--background-island);
+  color: var(--text-invert-primary);
+  border: 1px solid var(--stroke);
+  backdrop-filter: blur(12px);
+
+  i, span {
+    display: block;
+    font-size: 14px;
+  }
+
+  button {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    font-size: 24px;
+    cursor: pointer;
+  }
+}

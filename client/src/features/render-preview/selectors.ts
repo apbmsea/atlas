@@ -6,12 +6,10 @@ type State = { [name]: RenderStreamState };
 
 const root = (state: State) => state[name]
 
-// исправить selectors на select status
-const selectStatus = createSelector([root], (rootData) => ({
-  connecting: rootData.connecting,
-  connected: rootData.connected,
-  error: rootData.error,
-}))
+const selectStatus = createSelector(
+  [(state: State) => root(state).connection, (state: State) => root(state).busy],
+  (connection, busy) => ({ connection, busy, connected: connection === 'open' })
+)
 
 const selectStats = createSelector([root], (rootData) => ({
   bytes: rootData.bytesReceived,

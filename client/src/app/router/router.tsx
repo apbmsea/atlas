@@ -18,6 +18,10 @@ export const router = createBrowserRouter([
 			{ index: true, element: <HomePage /> },
 			{ path: 'home', element: <HomePage /> },
 			{ path: 'menu', element: <MenuPage /> },
+			{
+				path: 'slices/:modelKey?',
+				lazy: async () => ({ Component: (await import('@pages/Slices')).SlicesPage }),
+			},
 			{ path: 'modelList', element: <ModelsListPage /> },
 			{ path: 'auth', element: <AuthPage /> },
 			{ path: 'register', element: <RegisterPage /> },

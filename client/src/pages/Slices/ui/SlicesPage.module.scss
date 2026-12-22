@@ -1,0 +1,10 @@
+.page {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 28px clamp(16px, 4vw, 64px) 48px;
+  color: var(--text-invert-primary);
+
+  a { color: inherit; }
+  h1 { margin: 16px 0; font-size: 32px; }
+}

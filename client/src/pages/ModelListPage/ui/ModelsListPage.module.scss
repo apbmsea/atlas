@@ -58,6 +58,7 @@ html[data-theme='dark'], html[data-theme='light'] {
   }
 
   .models-page__sidebarCardGrow {
+    max-height: 320px;
     flex: 1;
     overflow: hidden;
   }
@@ -69,7 +70,9 @@ html[data-theme='dark'], html[data-theme='light'] {
     background: transparent;
   }
 
-  .models-page__content > :first-child {
+  .viewer {
+    position: relative;
+    min-width: 0;
     min-height: 420px;
     padding: 24px;
     border-radius: 20px;

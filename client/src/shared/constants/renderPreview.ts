@@ -6,6 +6,9 @@
 /** Высота viewer по умолчанию (px). */
 export const RENDER_VIEWER_DEFAULT_HEIGHT_PX = 700;
 
+/** Сдвиг в CSS-пикселях, с которого начинается вращение. */
+export const RENDER_VIEWER_DRAG_THRESHOLD_PX = 5;
+
 /** Чувствительность вращения (deg на px движения мыши). */
 export const RENDER_VIEWER_ROTATE_SENSITIVITY = 0.35;
 

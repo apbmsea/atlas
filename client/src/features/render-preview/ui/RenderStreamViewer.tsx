@@ -1,20 +1,23 @@
-import { useEffect, useRef, type FC } from 'react';
+import { nanoid } from '@reduxjs/toolkit';
+import { framePoint } from '../framePoint';
+import { ModelAreasFeature } from '@features/model-areas';
+import { useCallback, useEffect, useRef, type FC } from 'react';
 import type { MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { actions } from '../slice';
 import { selectors } from '../selectors';
 import type { RenderViewerProps } from '../types';
-import { RenderFeature } from '..';
+import { RenderStatusBadge } from './RenderStatusBadge';
 import { ModelSelectionFeature } from '@features/model-selection';
 import {
   RENDER_VIEWER_AZIMUTH_WRAP_DEG,
   RENDER_VIEWER_DEFAULT_HEIGHT_PX,
   RENDER_VIEWER_DRAG_SEND_INTERVAL_MS,
+  RENDER_VIEWER_DRAG_THRESHOLD_PX,
   RENDER_VIEWER_ELEVATION_MAX_DEG,
   RENDER_VIEWER_ELEVATION_MIN_DEG,
   RENDER_VIEWER_EMPTY_STATE_OPACITY,
   RENDER_VIEWER_EMPTY_STATE_PADDING_TOP_PX,
-  RENDER_VIEWER_ERROR_MARGIN_BOTTOM_PX,
   RENDER_VIEWER_MIN_ANGLE_CHANGE_DEG,
   RENDER_VIEWER_ROTATE_SENSITIVITY,
   RENDER_VIEWER_WHEEL_SEND_INTERVAL_MS,
@@ -25,11 +28,15 @@ import {
 
 export const RenderStreamViewer: FC<RenderViewerProps> = ({ height = RENDER_VIEWER_DEFAULT_HEIGHT_PX }) => {
   const dispatch = useDispatch();
-  const { connected, error } = useSelector(selectors.selectStatus);
+  const { connected, busy } = useSelector(selectors.selectStatus);
   const frameUrl = useSelector(selectors.selectFrameUrl);
   const modelId = useSelector(ModelSelectionFeature.selectors.selectSelectedModelId) as string | null;
 
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const areas = useSelector(ModelAreasFeature.selectors.selectAreas);
+  // При смене JPEG naturalWidth может обнулиться до загрузки следующего кадра.
+  const frameRatio = useRef(0);
+  const imageRef = useRef<HTMLImageElement>(null);
+  const press = useRef<{ x: number; y: number } | null>(null);
   const rotationRef = useRef({
     azimuth: 0,
     elevation: 0,
@@ -51,7 +58,8 @@ export const RenderStreamViewer: FC<RenderViewerProps> = ({ height = RENDER_VIEW
   }, [dispatch, modelId]);
 
   useEffect(() => {
-    // Reset rotation state when model changes
+    press.current = null;
+    frameRatio.current = 0;
     rotationRef.current.azimuth = 0;
     rotationRef.current.elevation = 0;
     rotationRef.current.zoom = 1;
@@ -62,39 +70,63 @@ export const RenderStreamViewer: FC<RenderViewerProps> = ({ height = RENDER_VIEW
     rotationRef.current.lastWheelSend = 0;
   }, [modelId]);
 
-  const sendRotate = (final: boolean) => {
-    if (!connected) return;
+  const sendRotate = useCallback((final: boolean) => {
+    if (!modelId) return;
     const r = rotationRef.current;
     dispatch(
-      RenderFeature.actions.rotateRequest({
+      actions.rotateRequest({
         azimuth: r.azimuth,
         elevation: r.elevation,
         zoom: r.zoom,
         final,
       })
     );
-  };
+  }, [modelId, dispatch]);
+
+  const { selectedId, colorizeAll, modelId: areasModel } = areas;
+  const previous = useRef({ selectedId, colorizeAll });
+  useEffect(() => {
+    const changed = previous.current.selectedId !== selectedId || previous.current.colorizeAll !== colorizeAll;
+    previous.current = { selectedId, colorizeAll };
+    if (changed && areasModel === modelId && modelId) sendRotate(true);
+  }, [selectedId, colorizeAll, areasModel, modelId, sendRotate]);
 
   const onMouseDown = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (!connected) return;
+    if (!connected || e.button !== 0) return;
     e.preventDefault();
-    rotationRef.current.isDragging = true;
+    press.current = { x: e.clientX, y: e.clientY };
+    rotationRef.current.isDragging = false;
     rotationRef.current.lastUpdateTime = performance.now();
   };
 
   const onMouseUp = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (!rotationRef.current.isDragging) return;
+    const start = press.current;
+    press.current = null;
+    if (!start || !connected) return;
     e.preventDefault();
-    rotationRef.current.isDragging = false;
-    sendRotate(true);
+    const camera = rotationRef.current;
+    if (camera.isDragging) {
+      camera.isDragging = false;
+      sendRotate(true);
+      return;
+    }
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) >= RENDER_VIEWER_DRAG_THRESHOLD_PX) return;
+    if (busy || !imageRef.current || !areas.list.length || areasModel !== modelId) return;
+    const point = framePoint(imageRef.current, e.clientX, e.clientY, frameRatio.current);
+    if (!point) return;
+    dispatch(ModelAreasFeature.actions.pickRequest({
+      ...point, requestId: nanoid(), azimuth: camera.azimuth, elevation: camera.elevation, zoom: camera.zoom,
+    }));
   };
 
   const onMouseMove = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (!connected) return;
-    if (!rotationRef.current.isDragging) return;
-
-    const dx = e.nativeEvent.movementX ?? 0;
-    const dy = e.nativeEvent.movementY ?? 0;
+    const start = press.current;
+    if (!connected || !start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (!rotationRef.current.isDragging && Math.hypot(dx, dy) < RENDER_VIEWER_DRAG_THRESHOLD_PX) return;
+    rotationRef.current.isDragging = true;
+    press.current = { x: e.clientX, y: e.clientY };
 
     rotationRef.current.azimuth -= dx * RENDER_VIEWER_ROTATE_SENSITIVITY;
     rotationRef.current.elevation += dy * RENDER_VIEWER_ROTATE_SENSITIVITY;
@@ -124,6 +156,7 @@ export const RenderStreamViewer: FC<RenderViewerProps> = ({ height = RENDER_VIEW
   };
 
   const onMouseLeave = (_e: ReactMouseEvent<HTMLDivElement>) => {
+    press.current = null;
     if (!rotationRef.current.isDragging) return;
     rotationRef.current.isDragging = false;
     sendRotate(true);
@@ -151,7 +184,7 @@ export const RenderStreamViewer: FC<RenderViewerProps> = ({ height = RENDER_VIEW
 
 
   return (
-    <div style={{ width: '100%' }}>
+    <div style={{ width: '100%', position: 'relative' }}>
       {!modelId && (
         <div
           style={{
@@ -163,13 +196,8 @@ export const RenderStreamViewer: FC<RenderViewerProps> = ({ height = RENDER_VIEW
           Выберите модель из списка
         </div>
       )}
-      {error && (
-        <div style={{ marginBottom: RENDER_VIEWER_ERROR_MARGIN_BOTTOM_PX, color: 'var(--error)' }}>
-          {error}
-        </div>
-      )}
+      {modelId && <RenderStatusBadge hasFrame={!!frameUrl} />}
       <div
-        ref={wrapperRef}
         onMouseDown={onMouseDown}
         onMouseUp={onMouseUp}
         onMouseMove={onMouseMove}
@@ -192,13 +220,19 @@ export const RenderStreamViewer: FC<RenderViewerProps> = ({ height = RENDER_VIEW
         {frameUrl
           ? (
             <img
+              ref={imageRef}
+              onLoad={({ currentTarget }) => {
+                frameRatio.current = currentTarget.naturalWidth / currentTarget.naturalHeight;
+              }}
               src={frameUrl}
               alt="render"
               style={{ width: '100%', height: '100%', objectFit: 'contain' }}
             />
           )
-          : <span>Waiting for frames…</span>}
+          : null}
       </div>
     </div>
   );
 }
+
+// рассмотреть на изменение (разделение)
