@@ -3,14 +3,29 @@ import type { Axis, SliceMeta, SliceSeries, SliceSet } from '@shared/types/slice
 export function groupSlices(meta: SliceMeta): SliceSet {
   function series(axis: Axis): SliceSeries {
     const info = meta.axes?.[axis];
-    const items = meta.slices
-      .filter(item => item.axis?.toLowerCase() === axis && Number.isInteger(item.sliceIndex))
-      .sort((a, b) => a.sliceIndex - b.sliceIndex);
-    return {
-      items,
-      stepMm: info && info.stepMm > 0 ? info.stepMm : null,
-      sizeMm: info && info.sizeMm > 0 ? info.sizeMm : null,
-    };
+    const byIndex = new Map<number, SliceSeries['items'][number]>();
+    for (const item of meta.slices) {
+      if (typeof item?.axis !== 'string' || item.axis.toLowerCase() !== axis ||
+        !Number.isSafeInteger(item.sliceIndex) || typeof item.url !== 'string' || !item.url.trim() ||
+        byIndex.has(item.sliceIndex)) continue;
+      byIndex.set(item.sliceIndex, item);
+    }
+
+    const items = [...byIndex.values()].sort((a, b) => a.sliceIndex - b.sliceIndex);
+    const step = info?.stepMm;
+    if (!items.length || typeof step !== 'number' || !Number.isFinite(step) || step <= 0) {
+      return { items, stepMm: null, sizeMm: null };
+    }
+
+    const size = info?.sizeMm;
+    const sizeMm = typeof size === 'number' && Number.isFinite(size) && size > 0 ? size : null;
+    const min = items[0].sliceIndex * step;
+    const last = items[items.length - 1].sliceIndex * step;
+    const max = sizeMm === null ? last : Math.max(last, sizeMm);
+    if (!Number.isFinite(last) || !Number.isFinite(max - min)) {
+      return { items, stepMm: null, sizeMm: null };
+    }
+    return { items, stepMm: step, sizeMm };
   }
   return { x: series('x'), y: series('y'), z: series('z') };
 }
@@ -26,12 +41,13 @@ export function limits({ items, stepMm, sizeMm }: SliceSeries) {
 
 export function center(series: SliceSeries) {
   const { min, max } = limits(series);
-  const middle = (min + max) / 2;
+  const middle = min + (max - min) / 2;
   return series.stepMm ? middle : mmToIndex(middle, series) ?? 0;
 }
 
 export function sceneToMm(fraction: number, series: SliceSeries) {
   const { min, max } = limits(series);
+  if (!Number.isFinite(fraction)) return center(series);
   const value = min + Math.min(1, Math.max(0, fraction)) * (max - min);
   return series.stepMm ? value : mmToIndex(value, series) ?? 0;
 }

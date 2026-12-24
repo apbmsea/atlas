@@ -3,3 +3,10 @@
   max-height: 72vh;
   background: black;
 }
+
+.error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}

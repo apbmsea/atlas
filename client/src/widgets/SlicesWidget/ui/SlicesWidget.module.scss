@@ -45,15 +45,11 @@
   border: 1px solid #38404c;
   background: #0a0a0a;
   color: #f0f3f6;
-  cursor: pointer;
 
-  &[aria-pressed='true'] {
+  &[data-active='true'] {
     grid-area: 1 / 1 / 2 / 3;
     border: 2px solid var(--background-accent);
   }
-
-  &:disabled { cursor: default; }
-  &:focus-visible { outline: 3px solid #56b5ff; }
 
   img {
     position: absolute;
@@ -61,6 +57,26 @@
     height: 100%;
     object-fit: contain;
   }
+}
+
+.axisSelect {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  &:disabled { cursor: default; }
+  &:focus-visible { outline: 3px solid #56b5ff; outline-offset: -3px; }
+}
+
+.imageError {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
 }
 
 .badge {

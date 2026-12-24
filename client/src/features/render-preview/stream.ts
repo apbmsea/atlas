@@ -45,6 +45,8 @@ export function createRenderStream({ ws, dispatch, buildWsUrl }: Deps) {
   let reconnectTimer = 0;
   let watchdog = 0;
   let delay = 1000;
+  let connectionId = 0;
+  let connecting = false;
 
   function schedule() {
     if (!queued || raf || pending || busyTimer || !ws.isOpen()) return;
@@ -59,13 +61,14 @@ export function createRenderStream({ ws, dispatch, buildWsUrl }: Deps) {
   }
 
   function resetSocket() {
+    connectionId++;
+    connecting = false;
     cancelAnimationFrame(raf);
     clearTimeout(watchdog);
     clearTimeout(busyTimer);
     clearTimeout(reconnectTimer);
-    raf = busyTimer = reconnectTimer = 0;
+    raf = busyTimer = reconnectTimer = watchdog = 0;
     pending = null;
-    step = null;
     ws.close();
   }
 
@@ -79,17 +82,18 @@ export function createRenderStream({ ws, dispatch, buildWsUrl }: Deps) {
   }
 
   function control(data: string) {
-    let message;
+    let message: unknown;
     try {
       message = JSON.parse(data);
     } catch {
       return;
     }
-    const { type, angleStepDeg, retryAfterMs, requestId, areaId } = message;
-    if (type === 'config' && Number.isFinite(angleStepDeg) && angleStepDeg >= 0.000001 && angleStepDeg <= 360) {
+    if (!message || typeof message !== 'object' || Array.isArray(message)) return;
+    const { type, angleStepDeg, retryAfterMs, requestId, areaId } = message as Record<string, unknown>;
+    if (type === 'config' && typeof angleStepDeg === 'number' && Number.isFinite(angleStepDeg) && angleStepDeg >= 0.000001 && angleStepDeg <= 360) {
       step = angleStepDeg;
       dispatch(actions.configured(angleStepDeg));
-    } else if (type === 'busy' && Number.isInteger(retryAfterMs) && retryAfterMs >= 0 && retryAfterMs <= 2147483647) {
+    } else if (type === 'busy' && (pending || busyTimer) && typeof retryAfterMs === 'number' && Number.isInteger(retryAfterMs) && retryAfterMs >= 0 && retryAfterMs <= 2147483647) {
       clearTimeout(watchdog);
       clearTimeout(busyTimer);
       pending = null;
@@ -100,23 +104,36 @@ export function createRenderStream({ ws, dispatch, buildWsUrl }: Deps) {
         dispatch(actions.busyChanged(null));
         schedule();
       }, retryAfterMs);
-    } else if (type === 'pick' && typeof requestId === 'string' && (areaId === null || Number.isInteger(areaId))) {
+    } else if (type === 'pick' && typeof requestId === 'string' && (areaId === null || (typeof areaId === 'number' && Number.isSafeInteger(areaId)))) {
       dispatch(ModelAreasFeature.actions.pickReceived({ requestId, areaId }));
     }
   }
 
-  function receive(data: WsData) {
-    if (typeof data === 'string' && (data.trimStart().startsWith('{') || data.trimStart().startsWith('['))) return control(data);
+  async function receive(data: WsData) {
+    if (typeof data === 'string' && (data.trimStart().startsWith('{') || data.trimStart().startsWith('['))) {
+      control(data);
+      return;
+    }
     if (!pending) return;
-    const frame = toFrame(data);
-    if (!frame) return;
+    const request = pending;
+    const id = connectionId;
+    const frame = await toFrame(data);
+    // Декодирование может завершиться после переключения модели или обрыва связи.
+    if (id !== connectionId || pending !== request) return;
+    if (!frame) {
+      dispatch(actions.frameDropped());
+      return;
+    }
+
     clearTimeout(watchdog);
+    watchdog = 0;
     delay = 1000;
-    shown = pending;
+    shown = request;
     pending = null;
+    const url = URL.createObjectURL(frame);
     revokeBlob(blob);
-    blob = frame.isBlob ? frame.url : null;
-    dispatch(actions.frameReceived({ url: frame.url, ts: Date.now(), bytes: frame.bytes }));
+    blob = url;
+    dispatch(actions.frameReceived({ url, ts: Date.now(), bytes: frame.size }));
     schedule();
   }
 
@@ -124,23 +141,31 @@ export function createRenderStream({ ws, dispatch, buildWsUrl }: Deps) {
     if (!modelId) return;
     resetSocket();
     if (!navigator.onLine) return lost();
+    const id = connectionId;
+    connecting = true;
     watchdog = window.setTimeout(lost, timeoutMs);
     ws.connect(buildWsUrl(modelId), {
       onOpen: () => {
+        if (id !== connectionId) return;
+        connecting = false;
         clearTimeout(watchdog);
+        watchdog = 0;
         dispatch(actions.connectionChanged('open'));
+        if (step !== null) dispatch(actions.configured(step));
         queued = true;
         schedule();
       },
-      onMessage: receive,
-      onError: lost,
-      onClose: lost,
+      onMessage: data => {
+        if (id === connectionId) void receive(data);
+      },
+      onError: () => { if (id === connectionId) lost(); },
+      onClose: () => { if (id === connectionId) lost(); },
     });
   }
 
   function retry() {
     if (!navigator.onLine) return;
-    if (modelId && !ws.isOpen()) {
+    if (modelId && !connecting && !ws.isOpen()) {
       dispatch(actions.connectionChanged('connecting'));
       connect();
     }
@@ -153,6 +178,7 @@ export function createRenderStream({ ws, dispatch, buildWsUrl }: Deps) {
     revokeBlob(blob);
     blob = shown = modelId = null;
     latest = initial;
+    step = null;
     delay = 1000;
     queued = false;
     dispatch(actions.disconnected());
@@ -160,6 +186,13 @@ export function createRenderStream({ ws, dispatch, buildWsUrl }: Deps) {
 
   return {
     start(id: string) {
+      resetSocket();
+      revokeBlob(blob);
+      blob = shown = null;
+      latest = initial;
+      step = null;
+      delay = 1000;
+      queued = false;
       modelId = id;
       window.addEventListener('offline', lost);
       window.addEventListener('online', retry);
@@ -168,6 +201,7 @@ export function createRenderStream({ ws, dispatch, buildWsUrl }: Deps) {
     stop,
     retry,
     rotate(rotation: Rotation) {
+      if (!modelId) return;
       latest = rotation;
       queued = true;
       schedule();

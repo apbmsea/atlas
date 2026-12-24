@@ -10,9 +10,10 @@ export function readLectureProgress(model: string, id: string): Progress | null 
   return null;
 }
 
-export function saveLectureProgress(model: string, id: string, video: HTMLVideoElement) {
-  if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+export function saveLectureProgress(model: string, id: string, video: Pick<HTMLVideoElement, 'currentTime' | 'duration'>) {
+  if (!Number.isFinite(video.duration) || video.duration <= 0 || !Number.isFinite(video.currentTime)) return;
+  const time = Math.min(video.duration, Math.max(0, video.currentTime));
   try {
-    localStorage.setItem(key(model, id), JSON.stringify({ time: video.currentTime, duration: video.duration }));
+    localStorage.setItem(key(model, id), JSON.stringify({ time, duration: video.duration }));
   } catch { /* Playback also works without storage. */ }
 }

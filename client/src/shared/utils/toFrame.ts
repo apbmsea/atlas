@@ -1,42 +1,37 @@
-import type { WsData } from "@shared/types/ws";
+import type { WsData } from '@shared/types/ws';
 
 /**
- * Преобразует входящие WS-данные к изображению: dataURL или blob URL.
- * @param d - полезная нагрузка сообщения WS
- * @returns объект с url/bytes и флагом isBlob, либо null если формат не поддержан
+ * Проверяет JPEG до публикации кадра. URL создаётся только для актуальной сессии.
  */
-export const toFrame = (d: WsData) => {
-  // Some browsers / WS implementations may provide ArrayBufferView (Uint8Array/DataView)
-  // even when binaryType is set. Convert it to ArrayBuffer-like bytes.
-  if (ArrayBuffer.isView(d)) {
-    // `d.buffer` can be `SharedArrayBuffer`, so avoid passing it directly to `Blob`.
-    // Blob accepts ArrayBufferView (like Uint8Array) as parts.
-    const bytesView = new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
-    // Ensure we pass an Uint8Array backed by a normal ArrayBuffer (not SharedArrayBuffer),
-    // otherwise TypeScript may reject it for BlobPart.
-    const copied = new Uint8Array(bytesView.byteLength);
-    copied.set(bytesView);
-    const b = new Blob([copied], { type: 'image/jpeg' });
-    return {
-      url: URL.createObjectURL(b),
-      bytes: copied.byteLength,
-      isBlob: true as const,
-    };
-  }
-  if (d instanceof ArrayBuffer) {
-    const b = new Blob([d], { type: 'image/jpeg' });
-    return { url: URL.createObjectURL(b), bytes: d.byteLength, isBlob: true as const };
-  }
-  if (d instanceof Blob) {
-    const b = new Blob([d], { type: d.type || 'image/jpeg' });
-    return { url: URL.createObjectURL(b), bytes: b.size, isBlob: true as const };
-  }
-  if (typeof d === 'string') {
-    if (d.startsWith('data:image/')) {
-      const bytes = Math.floor((d.length - d.indexOf(',')) * 3 / 4);
-      return { url: d, bytes, isBlob: false as const };
+export async function toFrame(data: WsData): Promise<Blob | null> {
+  try {
+    let blob: Blob;
+    if (typeof data === 'string') {
+      const base64 = data.replace(/^data:image\/jpeg;base64,/i, '');
+      if (!base64.startsWith('/9j/')) return null;
+      const binary = atob(base64);
+      const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+      blob = new Blob([bytes], { type: 'image/jpeg' });
+    } else if (ArrayBuffer.isView(data)) {
+      const bytes = new Uint8Array(data.byteLength);
+      bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+      blob = new Blob([bytes], { type: 'image/jpeg' });
+    } else if (data instanceof ArrayBuffer || data instanceof Blob) {
+      blob = new Blob([data], { type: 'image/jpeg' });
+    } else {
+      return null;
     }
-    return { url: `data:image/jpeg;base64,${d}`, bytes: Math.floor(d.length * 3 / 4), isBlob: false as const };
+
+    if (blob.size < 4) return null;
+    const start = new Uint8Array(await blob.slice(0, 3).arrayBuffer());
+    const end = new Uint8Array(await blob.slice(-2).arrayBuffer());
+    if (start[0] !== 0xff || start[1] !== 0xd8 || start[2] !== 0xff ||
+        end[0] !== 0xff || end[1] !== 0xd9) return null;
+
+    const bitmap = await createImageBitmap(blob);
+    bitmap.close();
+    return blob;
+  } catch {
+    return null;
   }
-  return null;
-};
+}
